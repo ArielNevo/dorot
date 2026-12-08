@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#F3EFE5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101820" media="(prefers-color-scheme: dark)">
+<title>דורות</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700;800&family=Frank+Ruhl+Libre:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark}
+.gate-page{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:24px;box-sizing:border-box;
+  background:light-dark(#F3EFE5,#101820);color:light-dark(#202020,#E8E2D4);font:17px/1.6 Assistant,Arial,sans-serif}
+.gate-card{width:min(100%,420px);text-align:center}
+.gate-card .rule{width:56px;height:3px;background:light-dark(#9B8061,#C9AA71);margin:0 auto 18px}
+.gate-card h1{font:900 clamp(64px,16vw,96px)/.9 "Frank Ruhl Libre",Georgia,serif;margin:0 0 8px;color:light-dark(#443B32,#E8E2D4)}
+.gate-card p{margin:0 0 24px;color:light-dark(#655A4E,#9DB0B1)}
+.gate-card input[type=password]{width:100%;box-sizing:border-box;min-height:54px;border-radius:999px;border:1px solid light-dark(#DDD2BF,#2A3C48);
+  background:light-dark(#FBF8F1,#172430);color:inherit;font:inherit;font-size:18px;padding:0 22px;text-align:center;direction:ltr}
+.gate-card button{width:100%;min-height:54px;margin-top:12px;border:0;border-radius:999px;background:light-dark(#443B32,#C9AA71);
+  color:light-dark(#F3EFE5,#101820);font:800 18px Assistant,Arial,sans-serif;cursor:pointer}
+.gate-card button:disabled{opacity:.6}
+.gate-card label{display:flex;gap:8px;justify-content:center;align-items:center;margin-top:14px;font-size:15px;color:light-dark(#655A4E,#9DB0B1)}
+.gate-card .err{min-height:26px;margin-top:12px;font-weight:700;color:light-dark(#8A4256,#DE9DB1)}
+.gate-card small{display:block;margin-top:26px;color:light-dark(#9B8061,#839A9B);font-size:13px}
+</style>
+</head>
+<body class="gate-page">
+<form class="gate-card" id="gate" autocomplete="on">
+  <div class="rule"></div>
+  <h1>דורות</h1>
+  <p>האנציקלופדיה המשפחתית החיה. האתר פרטי: הכניסו את סיסמת המשפחה.</p>
+  <input type="text" name="username" value="dorot" autocomplete="username" hidden>
+  <input type="password" id="pw" autocomplete="current-password" aria-label="סיסמה" placeholder="סיסמה" required>
+  <button type="submit" id="go">כניסה</button>
+  <label><input type="checkbox" id="rem" checked> לזכור אותי במכשיר הזה</label>
+  <div class="err" id="err" aria-live="polite"></div>
+  <small>התוכן מוצפן. בלי הסיסמה אי אפשר לקרוא אותו.</small>
+</form>
+<script>
+(() => {
+  const SALT = Uint8Array.from(atob("ScK50yt7sR2jZOGjI3gg5g=="), c => c.charCodeAt(0)), ITER = 600000, KEY = "dorot-k";
+  const $ = id => document.getElementById(id);
+  const dec = (key, buf) => { const b = new Uint8Array(buf); return crypto.subtle.decrypt({ name: "AES-GCM", iv: b.slice(0, 12) }, key, b.slice(12)); };
+  async function derive(pw) {
+    const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveKey"]);
+    return crypto.subtle.deriveKey({ name: "PBKDF2", salt: SALT, iterations: ITER, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, true, ["decrypt"]);
+  }
+  async function enter(key) {
+    const r = await fetch("d/core.bin", { cache: "no-cache" });
+    const core = JSON.parse(new TextDecoder().decode(await dec(key, await r.arrayBuffer())));
+    const cache = {};
+    window.DOROT_ASSET = p => cache[p] ||= (async () => {
+      const m = core.manifest[p]; if (!m) throw new Error("missing " + p);
+      const res = await fetch("d/" + m[0]);
+      return URL.createObjectURL(new Blob([await dec(key, await res.arrayBuffer())], { type: m[1] }));
+    })();
+    window.DOROT_LOGOUT = () => { try { localStorage.removeItem(KEY); } catch {} location.reload(); };
+    const st = document.createElement("style"); st.textContent = core.css; document.head.appendChild(st);
+    document.body.className = ""; document.body.innerHTML = core.body;
+    for (const code of [core.data, core.app]) { const s = document.createElement("script"); s.textContent = code; document.body.appendChild(s); }
+  }
+  async function remembered() {
+    let raw; try { raw = localStorage.getItem(KEY); } catch {}
+    if (!raw) return false;
+    try {
+      const key = await crypto.subtle.importKey("raw", Uint8Array.from(atob(raw), c => c.charCodeAt(0)), "AES-GCM", true, ["decrypt"]);
+      await enter(key); return true;
+    } catch { try { localStorage.removeItem(KEY); } catch {} return false; }
+  }
+  $("gate").addEventListener("submit", async ev => {
+    ev.preventDefault(); $("go").disabled = true; $("err").textContent = ""; $("go").textContent = "פותח את האלבום…";
+    const rem = $("rem").checked;
+    try {
+      const key = await derive($("pw").value.trim());
+      await enter(key);
+      if (rem) { const raw = new Uint8Array(await crypto.subtle.exportKey("raw", key)); try { localStorage.setItem(KEY, btoa(String.fromCharCode(...raw))); } catch {} }
+    } catch (e) {
+      $("go").disabled = false; $("go").textContent = "כניסה";
+      $("err").textContent = window.crypto?.subtle ? "הסיסמה לא נכונה. נסו שוב." : "הדפדפן הזה לא תומך בפענוח. נסו דפדפן אחר.";
+    }
+  });
+  remembered().then(ok => { if (!ok) $("pw").focus(); });
+})();
+</script>
+</body>
+</html>
