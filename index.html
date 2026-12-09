@@ -7,7 +7,7 @@
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#F3EFE5" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#101820" media="(prefers-color-scheme: dark)">
-<title>דורות</title>
+<title>סבא, ספר לי!</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700;800&family=Frank+Ruhl+Libre:wght@400;500;700;900&display=swap" rel="stylesheet">
@@ -32,7 +32,7 @@
 <body class="gate-page">
 <form class="gate-card" id="gate" autocomplete="on">
   <div class="rule"></div>
-  <h1>דורות</h1>
+  <h1>סבא, ספר לי!</h1>
   <p>האנציקלופדיה המשפחתית החיה. האתר פרטי: הכניסו את סיסמת המשפחה.</p>
   <input type="text" name="username" value="dorot" autocomplete="username" hidden>
   <input type="password" id="pw" autocomplete="current-password" aria-label="סיסמה" placeholder="סיסמה" required>
@@ -51,7 +51,7 @@
     return crypto.subtle.deriveKey({ name: "PBKDF2", salt: SALT, iterations: ITER, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, true, ["decrypt"]);
   }
   async function enter(key) {
-    const r = await fetch("d/core.bin", { cache: "no-cache" });
+    const r = await fetch("d/core.bin?t=" + Date.now(), { cache: "no-store" });
     const core = JSON.parse(new TextDecoder().decode(await dec(key, await r.arrayBuffer())));
     const cache = {};
     window.DOROT_ASSET = p => cache[p] ||= (async () => {
@@ -59,6 +59,13 @@
       const res = await fetch("d/" + m[0]);
       return URL.createObjectURL(new Blob([await dec(key, await res.arrayBuffer())], { type: m[1] }));
     })();
+    window.DOROT_BUILT = core.built;
+    // גרסה חדשה עלתה בזמן שהלשונית פתוחה: מציעים לרענן (המפתח שמור, אין צורך בסיסמה)
+    const check = async () => { try { const v = (await (await fetch("version.txt?t=" + Date.now(), { cache: "no-store" })).text()).trim();
+      if (v && core.built && v !== core.built && !document.getElementById("newver")) { const b = document.createElement("button"); b.id = "newver"; b.type = "button";
+        b.textContent = "יש גרסה חדשה של האתר. לחצו לרענון"; b.style.cssText = "position:fixed;inset-inline:0;bottom:0;z-index:99;padding:14px;border:0;background:#5B3A29;color:#fff;font:700 16px system-ui;cursor:pointer";
+        b.onclick = () => location.reload(); document.body.appendChild(b); } } catch {} };
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); }); setInterval(check, 5 * 60 * 1000);
     window.DOROT_LOGOUT = () => { try { localStorage.removeItem(KEY); } catch {} location.reload(); };
     const st = document.createElement("style"); st.textContent = core.css; document.head.appendChild(st);
     document.body.className = ""; document.body.innerHTML = core.body;
