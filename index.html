@@ -46,7 +46,7 @@
 <script>
 (() => {
   const SALT = Uint8Array.from(atob("ScK50yt7sR2jZOGjI3gg5g=="), c => c.charCodeAt(0)), ITER = 600000, KEY = "dorot-k";
-  const $ = id => document.getElementById(id);
+  const $ = id => document.getElementById(id), OFFLINE = "לא הצלחנו לטעון את האתר. בדקו את החיבור לאינטרנט ונסו שוב.";
   const dec = (key, buf) => { const b = new Uint8Array(buf); return crypto.subtle.decrypt({ name: "AES-GCM", iv: b.slice(0, 12) }, key, b.slice(12)); };
   async function derive(pw) {
     const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveKey"]);
@@ -58,8 +58,10 @@
   const save = key => idb("readwrite", s => s.put(key, "key")).catch(() => {});
   const forget = async () => { try { localStorage.removeItem(KEY); } catch {} await idb("readwrite", s => s.delete("key")).catch(() => {}); };
   async function enter(key) {
-    const r = await fetch("d/core.bin?t=" + Date.now(), { cache: "no-store" });
-    const core = JSON.parse(new TextDecoder().decode(await dec(key, await r.arrayBuffer())));
+    const r = await fetch("d/app.bin", { cache: "no-cache" });   // לא השתנה מאז הביקור הקודם: לא יורד שוב
+    if (!r.ok || /text\/html/.test(r.headers.get("content-type") || "")) throw new Error("network");   // דף כניסה של רשת אלחוטית הוא לא סיסמה שגויה
+    const plain = await dec(key, await r.arrayBuffer());
+    const core = await new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream("gzip"))).json();
     const cache = {};
     window.DOROT_ASSET = p => cache[p] ||= (async () => {
       const m = core.manifest[p]; if (!m) throw new Error("missing " + p);
@@ -70,7 +72,7 @@
     // גרסה חדשה עלתה בזמן שהלשונית פתוחה: מציעים לרענן (המפתח שמור, אין צורך בסיסמה)
     const check = async () => { try { const v = (await (await fetch("version.txt?t=" + Date.now(), { cache: "no-store" })).text()).trim();
       if (v && core.built && v !== core.built && !document.getElementById("newver")) { const b = document.createElement("button"); b.id = "newver"; b.type = "button";
-        b.textContent = "יש גרסה חדשה של האתר. לחצו לרענון"; b.style.cssText = "position:fixed;inset-inline:0;bottom:0;z-index:99;padding:14px;border:0;background:#5B3A29;color:#fff;font:700 16px system-ui;cursor:pointer";
+        b.textContent = "יש גרסה חדשה של האתר. לחצו לרענון"; b.style.cssText = "position:fixed;inset-inline:0;bottom:var(--bar,0px);z-index:99;padding:14px;border:0;background:#5B3A29;color:#fff;font:700 16px system-ui;cursor:pointer";
         b.onclick = () => location.reload(); document.body.appendChild(b); } } catch {} };
     document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); }); setInterval(check, 5 * 60 * 1000);
     window.DOROT_LOGOUT = async () => { await forget(); location.reload(); };
@@ -85,7 +87,7 @@
       if (raw) try { key = await crypto.subtle.importKey("raw", Uint8Array.from(atob(raw), c => c.charCodeAt(0)), "AES-GCM", false, ["decrypt"]); await save(key); localStorage.removeItem(KEY); } catch {} }
     if (!key) return false;
     try { await enter(key); return true; }
-    catch (e) { if (e?.name === "OperationError") await forget(); return false; }   // רק סיסמה שהוחלפה מוחקת; תקלת רשת לא
+    catch (e) { if (e?.name === "OperationError") await forget(); else $("err").textContent = OFFLINE; return false; }   // רק סיסמה שהוחלפה מוחקת; תקלת רשת לא
   }
   $("gate").addEventListener("submit", async ev => {
     ev.preventDefault(); $("go").disabled = true; $("err").textContent = ""; $("go").textContent = "פותח את האלבום…";
@@ -96,7 +98,8 @@
       if (rem) await save(key);
     } catch (e) {
       $("go").disabled = false; $("go").textContent = "כניסה";
-      $("err").textContent = window.crypto?.subtle ? "הסיסמה לא נכונה. נסו שוב." : "הדפדפן הזה לא תומך בפענוח. נסו דפדפן אחר.";
+      $("err").textContent = !window.crypto?.subtle || !window.DecompressionStream ? "הדפדפן הזה ישן מדי לאתר. נסו דפדפן אחר או עדכנו אותו."
+        : e?.name === "OperationError" ? "הסיסמה לא נכונה. נסו שוב." : OFFLINE;
     }
   });
   remembered().then(ok => { if (!ok) $("pw").focus(); });
