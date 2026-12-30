@@ -13,7 +13,7 @@
 <!-- logo --><link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%20100%20100%22%3E%3Crect%20width=%22100%22%20height=%22100%22%20rx=%2222%22%20fill=%22%232b1b10%22/%3E%3Cpath%20d=%22M50%2010C26%2010%2011%2024.500%2011%2045C11%2063%2024%2075.500%2041.500%2078C45%2078.500%2046.500%2081%2048%2085C49%2088%2049.500%2090%2050%2092C50.500%2090%2051%2088%2052%2085C53.500%2081%2055%2078.500%2058.500%2078C76%2075.500%2089%2063%2089%2045C89%2024.500%2074%2010%2050%2010Z%22%20fill=%22%23eac77e%22/%3E%3Cpath%20d=%22M34%2041C33.500%2028.500%2038%2022.500%2044%2024.300C48%2025.500%2052%2025.500%2056%2024.300C62%2022.500%2066.500%2028.500%2066%2041Z%22%20fill=%22%232b1b10%22/%3E%3Cpath%20d=%22M21.500%2043C32%2039.500%2068%2039.500%2078.500%2043C75%2049.500%2025%2049.500%2021.500%2043Z%22%20fill=%22%232b1b10%22/%3E%3Cpath%20d=%22M50%2057.500C46%2052.500%2039%2054%2036%2059C34%2062%2031%2062.500%2028%2061C30.500%2068.500%2043%2069.500%2050%2062.500C57%2069.500%2069.500%2068.500%2072%2061C69%2062.500%2066%2062%2064%2059C61%2054%2054%2052.500%2050%2057.500Z%22%20fill=%22%232b1b10%22/%3E%3C/svg%3E">
 <link rel="icon" type="image/png" sizes="192x192" href="brand/icon-192.png">
 <link rel="apple-touch-icon" href="brand/icon-180.png">
-<link rel="manifest" href="brand/app.webmanifest">
+<link rel="manifest" href="brand/app.webmanifest" crossorigin="use-credentials">
 <meta name="apple-mobile-web-app-title" content="סבא, ספר לי!"><!-- /logo -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -55,7 +55,7 @@
   const dec = (key, buf) => { const b = new Uint8Array(buf); return crypto.subtle.decrypt({ name: "AES-GCM", iv: b.slice(0, 12) }, key, b.slice(12)); };
   async function derive(pw) {
     const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveKey"]);
-    return crypto.subtle.deriveKey({ name: "PBKDF2", salt: SALT, iterations: ITER, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+    return crypto.subtle.deriveKey({ name: "PBKDF2", salt: SALT, iterations: ITER, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
   }
   // המפתח נשמר ב־IndexedDB כמפתח שאי אפשר לייצא: הוא פותח את האלבום במכשיר הזה, אבל אי אפשר להעתיק אותו החוצה
   const idb = (mode, fn) => new Promise((ok, no) => { const o = indexedDB.open(KEY, 1); o.onupgradeneeded = () => o.result.createObjectStore("k"); o.onerror = () => no(o.error);
@@ -73,6 +73,9 @@
       const res = await fetch("d/" + m[0]);
       return URL.createObjectURL(new Blob([await dec(key, await res.arrayBuffer())], { type: m[1] }));
     })();
+    // תוספות של קרובים: מוצפנות באותו מפתח לפני שהן יוצאות מהמכשיר (app/add.js)
+    window.DOROT_OPEN = buf => dec(key, buf);
+    if (key.usages.includes("encrypt")) window.DOROT_SEAL = async buf => { const iv = crypto.getRandomValues(new Uint8Array(12)); return new Blob([iv, await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, buf)]).arrayBuffer(); };
     window.DOROT_BUILT = core.built;
     // גרסה חדשה עלתה בזמן שהלשונית פתוחה: מציעים לרענן (המפתח שמור, אין צורך בסיסמה)
     const check = async () => { try { const v = (await (await fetch("version.txt?t=" + Date.now(), { cache: "no-store" })).text()).trim();
@@ -90,7 +93,8 @@
     // מכשירים שזכרו את המפתח בשיטה הקודמת: מעבירים אותו פעם אחת ומוחקים את ההעתק הגלוי
     if (!key) { let raw; try { raw = localStorage.getItem(KEY); } catch {}
       if (raw) try { key = await crypto.subtle.importKey("raw", Uint8Array.from(atob(raw), c => c.charCodeAt(0)), "AES-GCM", false, ["decrypt"]); await save(key); localStorage.removeItem(KEY); } catch {} }
-    if (!key) return false;
+    // בעותק שקולט תוספות, מפתח ישן שרק פותח לא מספיק: מבקשים את הסיסמה פעם אחת
+    if (!key || (!key.usages.includes("encrypt") && /(^|; )saba-srv=1/.test(document.cookie))) return false;
     try { await enter(key); return true; }
     catch (e) { if (e?.name === "OperationError") await forget(); else $("err").textContent = OFFLINE; return false; }   // רק סיסמה שהוחלפה מוחקת; תקלת רשת לא
   }
